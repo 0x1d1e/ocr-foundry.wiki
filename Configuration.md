@@ -37,13 +37,19 @@ khocr-gen generate --config configs/generate.yml --copies 10
 
 ## Format
 
-A top-level YAML mapping with **flat keys**. Nested mappings are ignored with a warning. Both
-`snake_case` and `kebab-case` keys are accepted and normalized to the argument names, so
-`text-deco-bold-prob` and `text_deco_bold_prob` are equivalent.
+A top-level YAML mapping with **flat keys**. Both `snake_case` and `kebab-case` keys are accepted
+and normalized to the argument names, so `text-deco-bold-prob` and `text_deco_bold_prob` are
+equivalent (`--sauvola-prob` → `sauvola-prob` or `sauvola_prob`).
 
-Unrecognized keys produce a warning (`[config] WARNING: Unrecognized keys …`) rather than an
-error, so a typo will silently leave the default in place — watch the log output when editing a
-config.
+Two distinct warnings to watch for, both on **stderr**:
+
+| You wrote | Message | Effect |
+|-----------|---------|--------|
+| A nested mapping (`sauvola:\n  prob: 0.2`) | `Config key 'sauvola' is a nested mapping; only flat keys are supported, skipping.` | The whole block is dropped; the default is kept. |
+| A key that matches no flag (`typo-key: 1`) | `[config] WARNING: Unrecognized keys in 'generate' configuration: typo_key` | The key is dropped; the default is kept. |
+
+Neither is an error, so a mistake silently leaves the default in place — watch the log output when
+editing a config.
 
 > **Note:** the fonts directory key is `fonts` (matching `--fonts`), not `fonts-dir`.
 
@@ -288,13 +294,16 @@ use the flat `norm_*`, `text-deco-*` and `text-effect-*` keys documented above.
 
 ## Augmentation method fields
 
-| Field | Type | Range | Description |
-|-------|------|-------|-------------|
-| `prob` | float | [0, 1] | Probability weight for selecting this method |
-| `min` | float | [0, 1] | Minimum intensity (normalized; clamped to ≥ 0) |
-| `max` | float | [0, 1] | Maximum intensity (clamped to ≤ 1; ≥ min) |
+Each method takes three flat keys, named `<method>-prob`, `<method>-min` and `<method>-max`, where
+`<method>` is the method name with underscores written as hyphens (`geo_warp` → `geo-warp-prob`):
 
-**Exception:** `extreme_resize`'s `min`/`max` are absolute target heights in *pixels*
+| Key | Type | Range | Description |
+|-------|------|-------|-------------|
+| `<method>-prob` | float | [0, 1] | Probability weight for selecting this method |
+| `<method>-min` | float | [0, 1] | Minimum intensity (normalized; clamped to ≥ 0) |
+| `<method>-max` | float | [0, 1] | Maximum intensity (clamped to ≤ 1; ≥ min) |
+
+**Exception:** `extreme-resize-min`/`extreme-resize-max` are absolute target heights in *pixels*
 (default `8`/`1920`, clamped to `min ≥ 1` and `max ≥ min`), not normalized `[0, 1]` values — see
 **[Augmentation](Augmentation)**.
 
@@ -303,8 +312,8 @@ use the flat `norm_*`, `text-deco-*` and `text-effect-*` keys documented above.
 kernel sizes, noise sigmas, …).
 
 **How selection works:** from all methods with `prob > 0`, one is chosen with probability
-proportional to its `prob` value. A method with `prob: 0.4` is selected twice as often as one with
-`prob: 0.2`.
+proportional to its `prob` value. A method with `blur-prob: 0.4` is selected twice as often as one
+with `sauvola-prob: 0.2`.
 
 ## Text decoration keys
 

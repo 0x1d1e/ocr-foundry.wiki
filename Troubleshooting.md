@@ -148,8 +148,10 @@ with
 sauvola-prob: 0.2
 ```
 
-Watch for `[config] WARNING: Unrecognized keys …` in the output — that line names the keys that were
-dropped. Note the fonts key is `fonts`, not `fonts-dir`. See **[Configuration](Configuration)**.
+Watch stderr for `Config key 'sauvola' is a nested mapping; only flat keys are supported, skipping.`
+(that line names the key that was dropped). A key that matches no flag warns instead with
+`[config] WARNING: Unrecognized keys in 'generate' configuration: …`, which usually means a typo.
+Note the fonts key is `fonts`, not `fonts-dir`. See **[Configuration](Configuration)**.
 
 ### CLI flags don't override my config
 

@@ -23,8 +23,9 @@ From all methods with `prob > 0`, one is chosen with probability proportional to
 P(method_i) = prob_i / Σ prob_j        (over all enabled methods j)
 ```
 
-A method with `prob: 0.4` is selected twice as often as one with `prob: 0.2`. Setting `prob: 0.0`
-disables a method entirely.
+A method with `blur-prob: 0.4` is selected twice as often as one with `sauvola-prob: 0.2`. Setting
+its `-prob` to `0.0` disables a method entirely. Keys are written `<method>-prob`,
+`<method>-min`, `<method>-max` — see **[Configuration](Configuration)**.
 
 ### Intensity
 

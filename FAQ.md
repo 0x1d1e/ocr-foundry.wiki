@@ -119,9 +119,9 @@ reflects the natural corpus distribution.
 ### My config file changes have no effect. Why?
 
 Almost certainly a **nested mapping**. The YAML loader only reads flat keys; a nested block is
-skipped with a warning and the default is kept. Use `sauvola-prob: 0.2` rather than
-`sauvola: {prob: 0.2}`. Watch for the `[config] WARNING: Unrecognized keys …` line. See
-**[Configuration](Configuration)**.
+dropped and the default is kept. Use `sauvola-prob: 0.2` rather than `sauvola: {prob: 0.2}`.
+Watch stderr for `Config key 'sauvola' is a nested mapping; only flat keys are supported, skipping.`
+See **[Configuration](Configuration)**.
 
 ### What's the difference between decorations and effects?
 
