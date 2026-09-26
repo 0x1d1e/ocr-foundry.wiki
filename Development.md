@@ -11,7 +11,7 @@ uv sync --extra dev      # installs dev deps AND builds the Rust extension via m
 
 `uv sync --extra dev` resolves `khocr-gen-core` from `rust/` as an editable path dependency, so the
 native extension is built and installed as part of the sync. A Rust toolchain
-(`cargo`/`rustc`, edition 2021) is required for this step — see
+(`cargo`/`rustc`, edition 2021) is required for this step. See
 **[Rust Acceleration](Rust-Acceleration)** if you want to skip it.
 
 ## Everyday commands
@@ -49,12 +49,12 @@ Ruff is configured in `pyproject.toml`:
 | isort first-party | `khocr_gen` |
 | Format | double quotes, space indent, magic trailing comma preserved |
 
-Because `E501` is ignored, the formatter — not the linter — decides line breaks. Run
+Because `E501` is ignored, the formatter decides line breaks, not the linter. Run
 `uv run ruff format .` before committing.
 
 ## Tests
 
-Roughly 364 tests live in `tests/`, mirroring the module layout:
+Tests live in `tests/` and are grouped by subsystem:
 
 ```text
 tests/
@@ -75,8 +75,8 @@ that would have caught it.
 
 ## Type checking
 
-`ty` runs against `src` with `extra-paths = ["typings"]`. It is currently **informational** —
-non-blocking in CI — so treat its output as guidance while the codebase converges. Don't let a new
+`ty` runs against `src` with `extra-paths = ["typings"]`. It is currently **informational** and
+non-blocking in CI, so treat its output as guidance while the codebase converges. Don't let a new
 `ty` error in though; keep the count from growing.
 
 ## CI
@@ -121,7 +121,7 @@ Release checklist:
 1. Move the `[Unreleased]` entries in [CHANGELOG.md](https://github.com/LazyGreed/khocr-gen/blob/main/CHANGELOG.md)
    under a new version heading with today's date.
 2. Bump `version` in `pyproject.toml`.
-3. Commit, then tag: `git tag v0.1.13 && git push origin v0.1.13`.
+3. Commit, then create and push a tag that matches the version, such as `vX.Y.Z`.
 4. Confirm the publish workflow ran and the version appears on
    [PyPI](https://pypi.org/project/khocr-gen/).
 
@@ -130,17 +130,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Working on the Rust crate
 
-See **[Rust Acceleration](Rust-Acceleration#iterating-on-the-rust-crate)** — in particular the
+See **[Rust Acceleration](Rust-Acceleration#iterating-on-the-rust-crate)**, in particular the
 warning about `cd rust && uv run …` creating a stray `rust/.venv`, and about `uv sync` overwriting a
 hand-built extension.
 
 ## Docs
 
-`README.md` is the PyPI-facing page for the repository; `README.pypi.md` is what PyPI renders as the
-package description. `docs/` holds the long-form guides, and this wiki mirrors and extends them.
+`README.md` is the repository landing page. `README.pypi.md`, selected by `pyproject.toml`, is the
+package description shown on PyPI. `docs/` contains in-repository references; this wiki is the
+separately published user guide. Keep pages aligned when both describe the same behavior or option.
 
-**Any change that affects behaviour, setup, configuration or usage must update the affected docs in
-the same change** — `README.md`, the relevant `docs/*.md`, and the matching wiki page here.
+Update the landing pages when the quick start or project overview changes. For behavior, setup, or
+configuration changes, update the references and wiki pages that cover them.
 
 ## See also
 

@@ -12,7 +12,7 @@ No. Generation is CPU-bound image work, parallelised across processes.
 
 ### Do I need Rust?
 
-No. The Rust extension is an optional accelerator. Every accelerated path has a pure-Python
+No. The Rust extension is an optional accelerator; every accelerated path has a pure-Python
 fallback, so `pip install khocr-gen` works anywhere.
 
 ### Does the PyPI wheel include the Rust extension?
@@ -54,7 +54,7 @@ faked. Add variant files to the pool. See **[Fonts](Fonts)**.
 
 ### Why does `--text-deco-color-prob` do nothing?
 
-Random text colour requires `--color-mode 3` (RGB). In the default grayscale output there is no
+Random text colour requires `--color-mode 3` (RGB). In the default grayscale output there's no
 colour to apply.
 
 ### Why do two `verify` runs differ?
@@ -65,8 +65,8 @@ and not a bug.
 
 ### Does `--seed` give me reproducible images?
 
-Partly. `--seed` controls the **train/val/test split** shuffle. It does not seed rendering,
-decorations, effects, augmentation or variable-height sampling — those draw from the module-level
+Partly. `--seed` controls the **train/val/test split** shuffle. It doesn't seed rendering,
+decorations, effects, augmentation or variable-height sampling; those draw from the module-level
 `random`. Same seed ⇒ same split; not necessarily the same pixels. See
 **[Variable Line Height](Variable-Line-Height)**.
 
@@ -78,7 +78,7 @@ Downstream loaders must handle non-uniform image dimensions.
 ### Will variable height clip Khmer diacritics?
 
 No. Images are rendered at their natural size and then uniformly **resized** to the sampled height
-— never cropped — so glyphs are never cut off. There are no retries or rejected samples.
+(never cropped), so glyphs are never cut off. There are no retries or rejected samples.
 
 ### What's the difference between `raw`, `lmdb` and `both`?
 
@@ -102,7 +102,7 @@ merged `vocab.json`.
 
 ### Why was my val/test split empty?
 
-If you set only one of `--val-percent` / `--test-percent`, the other becomes 0 — that's the
+If you set only one of `--val-percent` / `--test-percent`, the other becomes 0; that's the
 documented behaviour. Use `--split-ratios` for explicit control. See
 **[Corpus and Normalization](Corpus-and-Normalization)**.
 
@@ -126,7 +126,7 @@ See **[Configuration](Configuration)**.
 ### What's the difference between decorations and effects?
 
 Decorations (color, underline, sub/superscript, bold, italic) **combine**. Effects (shadow, glow,
-outline, …) are **mutually exclusive** — at most one per line, first probability hit wins. Both run
+outline, …) are **mutually exclusive**: at most one per line, first probability hit wins. Both run
 before augmentation. See **[Text Decorations and Effects](Text-Decorations-and-Effects)**.
 
 ### Do effects change the label?
@@ -141,7 +141,7 @@ See **[Rust Acceleration](Rust-Acceleration)** for the reasons.
 
 ### What does `extreme_resize`'s min/max mean?
 
-Pixel heights, not `[0, 1]` intensities — it's the only method like that. Defaults are `8` and
+Pixel heights, not `[0, 1]` intensities; it's the only method like that. Defaults are `8` and
 `1920`.
 
 ### Can I run this in Docker / on a headless server?
@@ -150,7 +150,7 @@ Yes. Dependencies use `opencv-python-headless`, so no GUI libraries are needed.
 
 ### Is there a viewer?
 
-Yes — `khocr-gen view --lmdb DIR --summary|--output-dir|--labels-only`. For augmenation QA use
+Yes — `khocr-gen view --lmdb DIR --summary|--output-dir|--labels-only`. For augmentation QA use
 `khocr-gen verify`.
 
 ### Is there a Python API?
