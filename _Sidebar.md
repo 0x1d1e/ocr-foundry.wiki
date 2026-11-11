@@ -1,10 +1,11 @@
 **[Home](Home)**
 
-**Using khocr-gen**
+**Using OCR Foundry**
 - [Getting Started](Getting-Started)
 - [Installation](Installation)
 - [CLI Reference](CLI-Reference)
 - [Configuration](Configuration)
+- [Evaluation](Evaluation)
 
 **Data controls**
 - [Corpus and Normalization](Corpus-and-Normalization)
@@ -13,6 +14,7 @@
 - [Text Decorations and Effects](Text-Decorations-and-Effects)
 - [Augmentation](Augmentation)
 - [Output and Storage](Output-and-Storage)
+- [Page Layout](Page-Layout)
 
 **Internals**
 - [Architecture](Architecture)

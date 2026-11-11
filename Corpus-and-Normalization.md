@@ -1,7 +1,70 @@
 # Corpus and Normalization
 
-The corpus is the source of every label in your dataset. It is a plain UTF-8 text file with **one
-string per line**.
+The corpus is the source of every label in your dataset. It is a UTF-8 file with **one string per
+line**, either a plain `.txt` file or a JSONL `.jsonl` manifest.
+
+## JSONL corpus manifests
+
+A `.jsonl` corpus is auto-detected by its file extension. Each line is a JSON object with a
+required `"text"` key and optional provenance attributes:
+
+| Key | Meaning |
+|-----|---------|
+| `"text"` | The line of text to render (required, string) |
+| `"source_id"` | Identifier for the source line/document |
+| `"source_group"` | Document/source group (alias `"doc_id"`); groups lines into the same split |
+| `"language"` | Language or BCP-47 language tag |
+| `"script"` | ISO 15924 script code (e.g. `Khmr`, `Latn`, `Arab`) |
+| `"domain"` | Content domain (e.g. `news`, `letters`, `forms`, `books`) |
+| `"source_uri"` | Source origin URL or repository identifier |
+| `"license"` | License or rights statement |
+| `"retrieved_at"` | Retrieval timestamp or date (`YYYY-MM-DD`) |
+| `"source_sha256"` | SHA-256 digest of the source document |
+| `"normalization_policy"` | Declared normalization policy (e.g. `nfc`, `legacy-khmer`) |
+| `"consent_or_restrictions"` | Usage consent or restriction terms |
+| `"raw_text"` | Original unnormalized text before any pipeline normalization |
+
+```jsonl
+{"text": "សួស្តី អគ្គនានុវត្ត", "source_id": "col-a/doc-17/line-3", "source_group": "col-a/doc-17", "language": "km", "script": "Khmr", "domain": "government", "source_uri": "https://example.org/doc-17", "license": "CC-BY-4.0", "retrieved_at": "2026-01-15", "source_sha256": "e3b0c442...", "normalization_policy": "nfc", "consent_or_restrictions": "open"}
+{"text": "Hello World"}
+```
+The same normalization, length filters, and U+2028/U+2029 line-separator rejection
+apply to the `"text"` field of each record.
+
+Plain `.txt` files continue to work exactly as before and yield plain strings.
+
+### Provenance sidecars and additive metadata
+
+When `--record-metadata` is enabled with a JSONL corpus:
+- `provenance.jsonl` is written per split directory (train, val, test). Each entry maps the
+  generated image filename to all manifest attributes: `source_id`, `source_group`, `language`,
+  `script`, `domain`, `source_uri`, `license`, `retrieved_at`, `source_sha256`,
+  `normalization_policy`, `consent_or_restrictions`, and `original_text`. Plain `.txt` corpora
+  and image-dir mode emit no `provenance.jsonl`.
+- `metadata.jsonl` includes additive fields: `font_sha256` (SHA-256 hash of the selected font file),
+  `used_fonts` (hashes and embedded license claims for every face used in the line),
+  `runtime_version` (package version of the generator), and `original_text` (populated whenever
+  NFC normalization produces a different string than raw input).
+- `run_manifest.jsonl` appends at the dataset root and each split directory, capturing
+  canonical recipe SHA-256, runtime dependency versions, available/used font inventories,
+  observed ingestion counts and generation outcomes.
+
+### Skip tracking
+
+Corpus ingestion tracks skipped lines across categories in `load_corpus_with_stats` and `count_corpus`:
+- `too_short`: lines falling below `--min-length`.
+- `too_long`: lines exceeding `--max-length`.
+- `blank` / `empty`: lines consisting solely of whitespace or empty string values.
+- `separator`: lines containing Unicode line or paragraph separators (U+2028 / U+2029).
+- `passing`: lines accepted for dataset generation.
+
+## Corpus and split grouping
+
+Splitting uses `--seed` (default 42). JSONL lines with `source_group` are
+grouped so a declared document/source stays in one split. Without it, identical
+normalized text is grouped across splits; this does not rule out related
+documents or near-duplicates. Use heldout real documents for OCR evaluation
+instead of treating generated test images as a real-image benchmark.
 
 ```text
 សួស្តី
@@ -36,10 +99,7 @@ khocr-gen generate --corpus corpus/corpus.txt --count-only
 
 This is the cheapest way to sanity-check length filters and `--copies` before a long run.
 
-## Train / val / test splits
-
-The corpus is split into three **disjoint** sets of *text strings*: no line of text ever appears in
-two splits. Splitting is deterministic given `--seed` (default 42).
+## Train / val / test split ratios
 
 | Situation | Result |
 |-----------|--------|
@@ -66,11 +126,14 @@ khocr-gen generate --corpus corpus/corpus.txt --fonts fonts --split-ratios 70 15
 khocr-gen generate --corpus corpus/train.txt --test-file corpus/test.txt --fonts fonts
 ```
 
-`--seed` also controls the shuffle that decides *which* texts land in which split, so the same
-corpus + seed reproduces the same split exactly.
-
-> `--seed` does not seed rendering or augmentation randomness. See
-> **[Variable Line Height](Variable-Line-Height)** for the details.
+With fixed input bytes, fonts, configuration and software/runtime, `--seed 42`
+controls both splitting and per-sample rendering, decorations, height sampling
+and augmentation. Each sample gets its own seed, so images, labels and metadata
+remain byte-identical when worker count or chunk scheduling changes.
+Seeded augmentation uses Python methods instead of native Rust; `--seed none`
+disables per-sample seeding. Different dependency versions or font files may
+still change output. See [Variable Line Height](Variable-Line-Height) and
+[Evaluation](Evaluation) for the separate offline OCR benchmark.
 
 ## Rare-character oversampling
 
@@ -93,6 +156,27 @@ khocr-gen generate --corpus corpus/corpus.txt --fonts fonts \
 
 **val and test are never oversampled**: they stay at one copy per line, so your evaluation split
 continues to reflect the natural corpus distribution. Oversampling affects `train` only.
+
+## Explicit multilingual policies and references
+
+`--norm-policy legacy-khmer` retains the existing cleanup below. The new
+`--norm-policy nfc` applies only Unicode NFC; `none` applies no normalization.
+CLI `--multilingual` defaults to NFC, while legacy mode keeps legacy-khmer.
+NFC/none preserve accents, width, URLs, joiners and bidi controls; legacy cleanup
+knobs apply only to legacy-khmer. `--norm-passthrough` still overrides all policies.
+Count-only and parallel counts use the chosen policy, and normalizer options
+survive worker serialization.
+
+External validation/test files deliberately keep the legacy pre-normalized
+reference contract: strip outer whitespace and sanitize tabs, without applying
+the corpus normalizer or length filter. Prepare/version them explicitly. The
+ordinary corpus reader filters complete lines and never truncates them; text
+splitting alone does not establish source/document-disjoint evaluation or check
+overlap with separately supplied files. See the
+[multilingual guide](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/MULTILINGUAL.md)
+for the allowed control policy and staged capabilities, and the
+[provenance roadmap](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/MULTILINGUAL_ROADMAP.md)
+for source IDs, rights and real-document evaluation.
 
 ## Text normalization
 

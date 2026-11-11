@@ -3,16 +3,16 @@
 ## Setup
 
 ```bash
-git clone https://github.com/LazyGreed/khocr-gen.git
-cd khocr-gen
+git clone https://github.com/0x1d1e/ocr-foundry.git
+cd ocr-foundry
 
-uv sync --extra dev      # installs dev deps AND builds the Rust extension via maturin
+uv sync --extra dev               # installs dev deps (pytest, ruff, ty) - pure Python
+uv sync --extra dev --extra rust  # also builds the Rust extension via maturin
 ```
 
-`uv sync --extra dev` resolves `khocr-gen-core` from `rust/` as an editable path dependency, so the
-native extension is built and installed as part of the sync. A Rust toolchain
-(`cargo`/`rustc`, edition 2021) is required for this step. See
-**[Rust Acceleration](Rust-Acceleration)** if you want to skip it.
+`uv sync --extra dev` installs development tools without requiring a Rust toolchain.
+Adding `--extra rust` resolves `khocr-gen-core` from `rust/` as an editable path dependency,
+building and installing the native acceleration extension.
 
 ## Everyday commands
 
@@ -20,7 +20,7 @@ native extension is built and installed as part of the sync. A Rust toolchain
 uv run ruff check .      # lint
 uv run ruff format .     # format
 uv run pytest            # tests (addopts + coverage config from pyproject.toml)
-uv run ty check          # type check (informational; not yet a merge gate)
+uv run ty check          # type check (CI fails on diagnostics)
 ```
 
 Run a single test file or test:
@@ -75,37 +75,39 @@ that would have caught it.
 
 ## Type checking
 
-`ty` runs against `src` with `extra-paths = ["typings"]`. It is currently **informational** and
-non-blocking in CI, so treat its output as guidance while the codebase converges. Don't let a new
-`ty` error in though; keep the count from growing.
+`ty` runs against `src` with `extra-paths = ["typings"]`. Its CI step fails on
+diagnostics. Workflow checks become enforced merge requirements only through
+repository/organization rulesets or branch protection; verify those settings separately.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests targeting `main`.
 
-### `python` job — matrix 3.12, 3.13
+### `python` job — matrix Python (3.12, 3.13, 3.14) x Rust (true, false) on Ubuntu 24.04
 
-1. Install Rust toolchain
-2. Install `uv` (cache keyed from `pyproject.toml`)
-3. `uv sync --extra dev --python <version>` — builds the Rust extension
-4. `uv run ruff check .` — **gate**
-5. `uv run ty check` — non-blocking (`continue-on-error: true`)
-6. `uv run pytest --cov=khocr_gen --cov-report=term-missing` — **gate**
+1. Install system packages (`libraqm-dev`, `libfribidi-dev`, `libfreetype6-dev`, `fonts-noto-core`, `fonts-noto-cjk`)
+2. Set up font directories and compatibility symlinks
+3. Install Rust toolchain (when `rust-accel: true`)
+4. Install `uv 0.13.7` (cache keyed from `pyproject.toml`)
+5. `uv sync --extra dev [--extra rust] --python <version>`
+6. Assert native acceleration is active (`rust-accel: true`) or pure-Python fallback is active (`rust-accel: false`)
+7. `uv run ruff check .` — **gate**
+8. `uv run ty check` — **gate** (0 diagnostics required, no `continue-on-error`)
+9. `uv run pytest --cov=khocr_gen --cov-report=term-missing` — **gate**
+10. CLI rendering smoke test (`ocr-foundry layout`) for words, tables, transforms, vertical CJK, and mixed fallback — **gate**
 
-`fail-fast: false`, so both Python versions report even if one fails.
+`fail-fast: false`, so all matrix combinations report even if one fails.
 
-### `rust` job
+### `rust` job — Ubuntu 24.04
 
-1. `cargo fmt --check` — non-blocking
-2. `cargo clippy --all-targets -- -D warnings` — non-blocking
-3. `cargo build --release` — **the real gate**
+1. `cargo fmt --check` — **gate** (strictly enforced, no `continue-on-error`)
+2. `cargo clippy --all-targets -- -D warnings` — **gate** (strictly enforced, no `continue-on-error`)
+3. `cargo build --release` — **gate**
 
-Formatting and clippy are deliberately non-blocking because the existing code is not yet fully
-clean; the comment in the workflow says this cleanup will happen separately. Don't make them
-blocking without doing that cleanup first.
-
-> The `python` job's cache comment notes the project intentionally has no `uv.lock`, and
-> `uv.lock` is listed in `.gitignore`.
+All formatting and clippy diagnostics have been completely eliminated.
+Local dependency resolution may create `uv.lock`, but the repository does not track
+it. Record the exact dependency resolution separately when preparing a reproducible
+release environment.
 
 ## Releasing
 
@@ -113,17 +115,18 @@ Publishing is automated by `.github/workflows/publish.yml`:
 
 - Triggered by **any tag push** or manually via `workflow_dispatch`.
 - Builds `sdist` and wheel with `uv build`, then runs `uv publish`.
-- The publish step is **skipped gracefully when the `PYPI_TOKEN` secret is not configured**
-  (`if: env.PYPI_TOKEN != ''`) instead of failing the run.
+- The publish step is skipped when `PYPI_TOKEN` is missing. A green run can mean no upload.
+- There is no dependency on the CI workflow, tag/version validation, or GitHub Release creation.
 
-Release checklist:
-
-1. Move the `[Unreleased]` entries in [CHANGELOG.md](https://github.com/LazyGreed/khocr-gen/blob/main/CHANGELOG.md)
-   under a new version heading with today's date.
-2. Bump `version` in `pyproject.toml`.
-3. Commit, then create and push a tag that matches the version, such as `vX.Y.Z`.
-4. Confirm the publish workflow ran and the version appears on
-   [PyPI](https://pypi.org/project/khocr-gen/).
+For pending v0.2.0, follow the
+[release runbook](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/RELEASE_0.2.md).
+Repository transfer and rename are complete. Require all checks on the
+exact release commit before any tag push. Package version `0.2.0` is already set;
+the matching tag will be `v0.2.0`. Date the pending changelog only when release
+readiness is established. Tagging, uploading, publishing a GitHub Release and
+publishing wiki pages are separate external actions requiring authorization.
+Verify the actual files and version on [PyPI](https://pypi.org/project/ocr-foundry/),
+not only the Actions conclusion. No publishing action has been executed in preparation.
 
 The changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

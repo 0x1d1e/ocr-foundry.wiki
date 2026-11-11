@@ -6,7 +6,7 @@ generation pipeline.
 ## Repository layout
 
 ```text
-khocr-gen/
+ocr-foundry/
 ├── src/khocr_gen/        # Python package
 ├── rust/                 # optional khocr-gen-core PyO3 extension
 ├── configs/              # example YAML recipes
@@ -110,7 +110,7 @@ Generation is chunked across worker processes:
 |---------|--------|-----------|
 | Worker count | `parallel.resolve_worker_count` | `--workers 0` → auto; 1 when the workload is small (`< 2048` samples), the host has one CPU, or `--workers 1`; otherwise `cpu_count // 2`. An explicit `--workers N` is clamped to `cpu_count`. |
 | Chunk size | `parallel.resolve_chunk_size` | Derived from sample count and worker count, clamped to `[64, 256]` (`_DEFAULT_RENDER_CHUNK_SIZE` / `_MAX_RENDER_CHUNK_SIZE`). Serial runs use the default chunk size. |
-| Start method | `parallel.resolve_mp_context` | Linux → `fork` (no re-import overhead); macOS/Windows → `spawn`. Override with `KHOCR_GEN_MP_START_METHOD`. |
+| Start method | `parallel.resolve_mp_context` | Linux → `forkserver` (workers come from a single-threaded server, so a multithreaded parent cannot deadlock on `fork`); macOS/Windows → `spawn`. Override with `KHOCR_GEN_MP_START_METHOD` (`forkserver`, `fork`, or `spawn`). |
 | Timeout | `--worker-timeout` | Seconds before a worker batch is considered timed out (default 300). |
 
 Config objects are passed to workers via `GenerationConfig.to_dict()` / `from_dict()`. `from_dict`
@@ -124,10 +124,9 @@ switch to multiprocessing.
 
 `ImageRenderer` is the most intricate module. Things worth knowing before changing it:
 
-- **Font face caching**: `_font_face_cache` (Rust `FontFace` per font path) and
-  `FontManager._dynamic_font_cache` (bounded LRU, 1024 entries) exist to avoid pinning every
-  FreeType face a long run touches. See the memory-fix history in
-  [CHANGELOG.md](https://github.com/LazyGreed/khocr-gen/blob/main/CHANGELOG.md).
+- **Font face caching**: `FontManager._dynamic_font_cache` is a bounded LRU with
+  1024 entries. File hashes and embedded license records are cached per process in
+  `provenance.py`; multilingual cmap coverage is cached in `text_support.py`.
 - **`_RGB_PREFERRED_METHODS`**: the renderer may hand RGB arrays to augmentation methods; that set
   is why `gradient_illumination` is excluded from Rust acceleration.
 - **Effects are single-select**: `TEXT_EFFECT_NAMES` is ordered, and sampling walks it taking the
@@ -140,14 +139,12 @@ switch to multiprocessing.
 `_rust_accel.py` is the only place Python touches native code. It exposes:
 
 - `HAS_RUST_ACCEL`: the import-time capability flag,
-- `FontFace`: cmap glyph lookup,
 - `split_text_spans`: mixed-script span splitting,
-- `estimate_bg`, `image_is_blank`, `write_image`: utilities,
-- `RustFontManager`: built but unused by the pipeline,
+- `estimate_bg`: utilities,
 - the accelerated `apply_*` augmentation kernels.
 
-Everything is optional: `augmentation.AUG_METHODS` swaps in native implementations when the flag is
-set, and `rendering.py` falls back to the pure-Python span splitter and tofu-diff glyph check.
+Everything is optional: `augmentation.AUG_METHODS` selects native implementations
+when available, and `rendering.py` keeps its Python span splitter. Python owns font coverage.
 Details in **[Rust Acceleration](Rust-Acceleration)**.
 
 ## Testing

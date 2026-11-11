@@ -1,19 +1,29 @@
-# khocr-gen
+# OCR Foundry
 
-[![PyPI](https://img.shields.io/pypi/v/khocr-gen.svg)](https://pypi.org/project/khocr-gen/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/LazyGreed/khocr-gen/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/ocr-foundry.svg)](https://pypi.org/project/ocr-foundry/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/0x1d1e/ocr-foundry/blob/main/LICENSE)
 
-**Synthetic OCR training data generator for mixed Khmer/English text.**
+**Synthetic OCR training data with Khmer/English and opt-in multilingual rendering.**
 
-`khocr-gen` turns a plain text corpus into a labelled image dataset in one command. It renders
-each line of text onto a clean canvas with per-span font selection, samples variable canvas
-heights, decorations and Canva-style text effects, then applies exactly one augmentation from a
-26-method registry, optionally packing the result straight into LMDB for training.
+Use `ocr-foundry` for new commands. Existing `khocr-gen` commands use the same CLI;
+the v0.2 `ocr-foundry` distribution installs both executables and keeps `khocr_gen`
+Python imports. The old `khocr-gen` PyPI distribution is separate and is not
+automatically updated by this release. See
+[branding and compatibility](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/BRANDING.md)
+for the technical identities and version output.
+
+v0.2 package, tag and GitHub Release publication remain pending. See the
+[v0.2 release plan](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/RELEASE_0.2.md).
+
+OCR Foundry renders corpus lines onto canvases with per-span font selection,
+variable heights and optional text effects. Generation selects at most one
+augmentation from a 27-method registry per image; the calibrated multilingual
+recipe also emits clean samples. Raw images, LMDB, or both can be written.
 
 ```text
 UTF-8 corpus                                                       training data
-text lines  ──▶  font selection ──▶  render ──▶  decorate/effect ──▶  1 augmentation  ──▶  images + labels.txt (+ LMDB)
-                  (Khmer/English)     (clean     (per line,          (26 methods,
+text lines  ──▶  font selection ──▶  render ──▶  decorate/effect ──▶  ≤1 augmentation ──▶  images + labels.txt (+ LMDB)
+                  (Khmer/English)     (clean     (per line,          (27 methods,
                                        canvas)     optional)          isolated)
 ```
 
@@ -21,20 +31,20 @@ text lines  ──▶  font selection ──▶  render ──▶  decorate/effe
 
 ```bash
 # 1. Install
-pip install khocr-gen
+pip install ocr-foundry
 
 # 2. Lay out fonts and a corpus
 #    fonts/khmer/*.ttf     fonts/english/*.ttf
 #    corpus/corpus.txt     (one UTF-8 string per line)
 
 # 3. Generate
-khocr-gen generate --corpus corpus/corpus.txt --fonts fonts --output data --copies 3 --storage lmdb
+ocr-foundry generate --corpus corpus/corpus.txt --fonts fonts --output data --copies 3 --storage lmdb
 
 # 4. Inspect what you built
-khocr-gen view --lmdb data/train/lmdb --summary
+ocr-foundry view --lmdb data/train/lmdb --summary
 
 # 5. Eyeball the augmentations
-khocr-gen verify --fonts fonts --output verify_output
+ocr-foundry verify --fonts fonts --output verify_output
 ```
 
 New here? Start with **[Getting Started](Getting-Started)**.
@@ -49,11 +59,24 @@ New here? Start with **[Getting Started](Getting-Started)**.
 | **Text decorations** | Per-line color, underline, subscript/superscript, italic, bold; combinable |
 | **Text effects** | Canva-style huge/tiny, transparent, shadow, glow, outline, hollow, echo, background, neon, glitch, pixel; mutually exclusive |
 | **Backgrounds** | 6 colour palettes (paper tones, pastels, dark mode, gradient, random) and 8 procedural paper textures |
-| **Augmentation** | 26 methods in one registry, one effect per image, configurable `[min, max]` intensity |
-| **Rust acceleration** | 21/26 augmentation methods plus font glyph checking via a native PyO3 extension, with pure-Python fallback |
+| **Augmentation** | 27 methods in one registry, one effect per image, configurable `[min, max]` intensity |
+| **Rust acceleration** | 21/27 augmentation methods plus font glyph checking via a native PyO3 extension, with pure-Python fallback |
 | **Throughput** | Multiprocess generation with auto worker/chunk sizing |
 | **Storage** | Raw images, LMDB, or both; n-way dataset merging with `combine` |
-| **Text handling** | Khmer normalization, filtering by length, rare-character oversampling, deterministic 3-way splits |
+| **Text handling** | Khmer normalization, filtering by length, rare-character oversampling, seeded splitting and per-sample rendering |
+
+With a fixed corpus, fonts, configuration and runtime, `generate --seed 42`
+(the default) seeds per-sample rendering and augmentation independently of
+worker count. Seeded augmentation uses Python methods in place of native Rust.
+See [Configuration](Configuration) for the calibrated multilingual recipe and
+[Corpus and Normalization](Corpus-and-Normalization) for split and seed limits.
+
+`benchmark` is an offline scorer, not a recognizer. The tracked
+[`real_doc_v1` suite](Evaluation) has 103 reference lines from six declared
+documents (one digital render) and a Tesseract prediction baseline; its crop
+paths contain placeholder bytes, not usable images. A separate Model Version 6
+experiment reported results on 757 real crops with a pretrained-model baseline.
+See [Evaluation](Evaluation) for commands and the distinction between cohorts.
 
 ## Documentation map
 
@@ -63,13 +86,14 @@ New here? Start with **[Getting Started](Getting-Started)**.
 |------|----------|
 | **[Getting Started](Getting-Started)** | Install → fonts → corpus → first dataset, end to end |
 | **[Installation](Installation)** | PyPI, source, `uv`, Rust toolchain, optional extras |
-| **[CLI Reference](CLI-Reference)** | Every command and flag: `generate`, `verify`, `view`, `combine` |
+| **[CLI Reference](CLI-Reference)** | Commands and flags: `generate`, `combine`, `layout`, `verify`, `view`, `evaluate`, `benchmark` |
+| **[Evaluation](Evaluation)** | Offline scoring, tracked benchmark lock, and the separate Model Version 6 report |
 | **[Configuration](Configuration)** | YAML recipes, precedence rules, full key reference |
 | **[Corpus and Normalization](Corpus-and-Normalization)** | Corpus format, filtering, splits, rare-character oversampling |
 | **[Fonts](Fonts)** | Directory layout, script selection, bold/italic variants, coverage checks |
 | **[Variable Line Height](Variable-Line-Height)** | Height modes, proportional font sizing, padding, metadata sidecar |
 | **[Text Decorations and Effects](Text-Decorations-and-Effects)** | All `--text-deco-*` and `--text-effect-*` options |
-| **[Augmentation](Augmentation)** | The 26 methods, selection rules, intensity → physical-unit mapping |
+| **[Augmentation](Augmentation)** | The 27 methods, selection rules, intensity → physical-unit mapping |
 | **[Output and Storage](Output-and-Storage)** | Dataset layout, `labels.txt`, `vocab.json`, `metadata.jsonl`, LMDB, `combine` |
 
 ### Understanding and extending it
@@ -78,16 +102,17 @@ New here? Start with **[Getting Started](Getting-Started)**.
 |------|----------|
 | **[Architecture](Architecture)** | Module map, generation pipeline, parallelism model |
 | **[Rust Acceleration](Rust-Acceleration)** | What is accelerated, how the extension is built, how to iterate on `rust/` |
+| **[Page Layout](Page-Layout)** | Document pages, tables, transforms and geometry annotations |
 | **[Development](Development)** | Dev setup, lint/test/type-check, CI, releasing |
 | **[FAQ](FAQ)** | Common questions answered briefly |
 | **[Troubleshooting](Troubleshooting)** | Symptom → cause → fix |
 
 ## Project links
 
-- **Repository:** <https://github.com/LazyGreed/khocr-gen>
-- **Issues:** <https://github.com/LazyGreed/khocr-gen/issues>
-- **PyPI:** <https://pypi.org/project/khocr-gen/>
-- **Changelog:** [CHANGELOG.md](https://github.com/LazyGreed/khocr-gen/blob/main/CHANGELOG.md)
+- **Repository:** <https://github.com/0x1d1e/ocr-foundry>
+- **Issues:** <https://github.com/0x1d1e/ocr-foundry/issues>
+- **PyPI:** <https://pypi.org/project/ocr-foundry/>
+- **Changelog:** [CHANGELOG.md](https://github.com/0x1d1e/ocr-foundry/blob/main/CHANGELOG.md)
 
 ## Requirements
 
@@ -97,4 +122,4 @@ New here? Start with **[Getting Started](Getting-Started)**.
 
 ## License
 
-MIT. See [LICENSE](https://github.com/LazyGreed/khocr-gen/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/0x1d1e/ocr-foundry/blob/main/LICENSE).

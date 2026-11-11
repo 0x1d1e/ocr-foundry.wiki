@@ -23,7 +23,7 @@ so a bare `uv run` there treats `rust/` as a separate project root and creates a
 Fix: pin the environment and build from the repo root:
 
 ```bash
-VIRTUAL_ENV=/path/to/khocr-gen/.venv uv run --with maturin maturin develop --release --manifest-path rust/Cargo.toml
+VIRTUAL_ENV=/path/to/ocr-foundry/.venv uv run --with maturin maturin develop --release --manifest-path rust/Cargo.toml
 ```
 
 Delete any stray `rust/.venv` afterward.
@@ -113,11 +113,12 @@ Fix: set both, or use `--split-ratios 80 10 10`. See
 
 ### Two runs with the same `--seed` produced different images
 
-Cause: `--seed` only seeds the train/val/test split shuffle; rendering, augmentation and
-height sampling use the unseeded module-level RNG.
-
-Fix: this is expected. The *split* is reproducible; pixel-level reproducibility is not exposed
-as a CLI flag. See **[Variable Line Height](Variable-Line-Height)**.
+Check that the corpus, font bytes, configuration, generator/dependency versions
+and output format match. `generate` seeds rendering and augmentation per sample
+across worker counts, but a seed alone cannot compensate for different inputs
+or runtimes. `--seed none` disables per-sample seeding. Seeded augmentation uses
+Python implementations instead of native Rust. The `verify` preview command
+has separate RNG behavior; see [FAQ](FAQ).
 
 ### Rare characters are still underrepresented
 
@@ -188,7 +189,7 @@ Fix: expected. Control heights with `--min-line-height` / `--max-line-height`.
 The font face caches are bounded (LRU, 1024 entries) and were specifically fixed to stop unbounded
 growth. If you still see growth, `--workers` multiplies the per-process footprint; lower it, and
 prefer `random` over `all` font mode. See the memory fixes in
-[CHANGELOG.md](https://github.com/LazyGreed/khocr-gen/blob/main/CHANGELOG.md).
+[CHANGELOG.md](https://github.com/0x1d1e/ocr-foundry/blob/main/CHANGELOG.md).
 
 ### LMDB packing fails with a map-size error
 
@@ -210,6 +211,33 @@ force a method explicitly:
 
 ```bash
 KHOCR_GEN_MP_START_METHOD=spawn khocr-gen generate ...
+```
+
+### Generation hangs with multiple workers on Linux
+
+Cause: `fork` from `ProcessPoolExecutor`'s own thread deadlocks once the parent process holds
+locks (Python 3.14 warns about this). The default is therefore `forkserver`, not `fork`.
+
+Fix: leave the default, or set `KHOCR_GEN_MP_START_METHOD=spawn` if a worker cannot be pickled.
+`fork` remains available as an explicit override when you know the parent is still single-threaded.
+
+### `BrokenProcessPool` from your own script
+
+Cause: `forkserver` and `spawn` import the script in the worker. A call at module scope starts
+another pool while the child is still bootstrapping, and the real `RuntimeError` is hidden.
+
+Fix: generation is refused before the pool starts unless the script has a module-level guard that can run. The check parses the file; a quoted copy of the guard, or the same `if` nested in a function or under `if False:`, still re-executes the script.
+
+```python
+if __name__ == "__main__":
+    main()
+```
+
+`khocr-gen`, `python -c`, and an interactive `python -i` session are already safe. To keep an
+unguarded script on the old start method:
+
+```bash
+KHOCR_GEN_MP_START_METHOD=fork python your_script.py
 ```
 
 ### Worker batches time out
@@ -262,7 +290,7 @@ Fix: drop the flag. The merged vocabulary covers every character across all merg
 
 ## Still stuck?
 
-Open an issue at <https://github.com/LazyGreed/khocr-gen/issues> with:
+Open an issue at <https://github.com/0x1d1e/ocr-foundry/issues> with:
 
 - the exact command you ran,
 - your config file, if you used one,

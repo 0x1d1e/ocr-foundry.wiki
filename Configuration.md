@@ -3,6 +3,50 @@
 `khocr-gen` supports YAML configuration files for reproducible generation recipes. A config file
 provides defaults that CLI flags can override.
 
+`layout --config configs/layout.yml` also accepts flat layout options, including
+`include_words`, `writing_mode`, `enable_tables`, `table_rows`, `table_columns`,
+`table_border_width` and `table_padding`. CLI flags override YAML. Layout loads
+only explicit recipes, preserving historical defaults when `--config` is absent.
+Word and vertical modes require shared libraqm with linked FreeType and
+RAQM-enabled Pillow; see [Page Layout](Page-Layout) for geometry and offset contracts.
+
+## Multilingual recipe
+
+Use the separate [multilingual-realistic.yml](https://github.com/0x1d1e/ocr-foundry/blob/main/configs/multilingual-realistic.yml)
+for RAQM horizontal whole-line generation. Flat keys `multilingual`, `cluster-font-fallback`,
+`language`, `font-pool`, `direction`, `shaping-language`, `norm-policy`, `clean-prob`,
+`min-text-height-for-augmentation`, `min-glyph-height-for-augmentation`, and
+`script-intensity-scale` (or mapping `script-intensity-scales`) follow the standard
+CLI-over-YAML precedence (CLI flags override YAML; YAML overrides defaults).
+
+`cluster-font-fallback: true` enables grapheme cluster segmentation (`split_grapheme_clusters`)
+preserving combining marks and Khmer coeng sequences, with multi-run RAQM baseline alignment.
+Logical labels equal normalized text without visual reordering; raw input text stays in provenance and metadata sidecars.
+
+`min-glyph-height-for-augmentation: INT` checks the line's glyph-ink extent using a binary glyph
+mask generated during rendering, preventing text decorations from inflating the
+measured ink height. It measures the whole line, not individual glyphs.
+`script-intensity-scale: "Khmr=0.75,Latn=0.90"` multiplies the sampled
+intensity for detected ISO 15924 scripts.
+
+The calibrated recipe sets `seed: 42`, `clean-prob: 0.25`,
+`min-glyph-height-for-augmentation: 12`,
+`script-intensity-scale: {Khmr: 0.75, Latn: 0.90}`,
+`morphological-prob: 0.08`, and `rotation-prob: 0.05`. These are recipe
+method weights, not measured OCR accuracy. It disables rare oversampling and
+foreground crops. Supply your own licensed corpus and fonts:
+
+```bash
+ocr-foundry generate --config configs/multilingual-realistic.yml \
+  --corpus /path/to/licensed-lines.txt --fonts /path/to/fonts --output /tmp/multilingual
+```
+
+Seeded generation reproduces per-sample images and labels across worker counts
+with fixed input files, font bytes, options and software/runtime. With a seed,
+augmentation uses Python implementations rather than native Rust. `--seed none`
+disables per-sample seeding. See [Corpus and Normalization](Corpus-and-Normalization)
+and [Evaluation](Evaluation) for seed scope and measured results.
+
 ## Loading
 
 ```bash
@@ -120,8 +164,8 @@ lmdb-map-size-gb: 256
 workers: 0             # 0 = auto
 worker-timeout: 300
 
-# DPI
-dpi-mode: native
+# Per-font factors combine with script factors; use exact paths or unique filenames.
+font-intensity-scale: {}  # e.g. {Moul.ttf: 0.8}; finite, non-negative factors
 
 # Rendering style
 bg-color-mode: random  # default | paper_tones | colored | dark_mode | gradient | random
@@ -267,6 +311,11 @@ morphological-max: 0.9
 anisotropic-dilation-prob: 0.0
 anisotropic-dilation-min: 0.1
 anisotropic-dilation-max: 0.9
+
+# Colored bloom needs color-mode: 3. Grayscale only lightens a fringe.
+luminous-halo-prob: 0.3
+luminous-halo-min: 0.1
+luminous-halo-max: 0.75
 ```
 
 ### Augmentation keys must be flat
@@ -387,7 +436,7 @@ jpeg-compression-prob: 0.4
 lowdpi-prob: 0.3
 ```
 
-### Reproducible split for a benchmark
+### Preview seeded split counts (not a real OCR benchmark)
 
 ```yaml
 corpus: corpus/corpus.txt

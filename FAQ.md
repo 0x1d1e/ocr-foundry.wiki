@@ -13,12 +13,12 @@ No. Generation is CPU-bound image work, parallelised across processes.
 ### Do I need Rust?
 
 No. The Rust extension is an optional accelerator; every accelerated path has a pure-Python
-fallback, so `pip install khocr-gen` works anywhere.
+fallback, so `pip install ocr-foundry` (or legacy `khocr-gen`) works anywhere.
 
 ### Does the PyPI wheel include the Rust extension?
 
 No. The PyPI wheel is pure Python; `HAS_RUST_ACCEL` will be `False` unless you build from source
-with the `rust` or `dev` extra.
+with the `rust` extra. The `dev` extra alone does not install native acceleration.
 
 ### How do I check whether acceleration is active?
 
@@ -65,10 +65,14 @@ and not a bug.
 
 ### Does `--seed` give me reproducible images?
 
-Partly. `--seed` controls the **train/val/test split** shuffle. It doesn't seed rendering,
-decorations, effects, augmentation or variable-height sampling; those draw from the module-level
-`random`. Same seed ⇒ same split; not necessarily the same pixels. See
-**[Variable Line Height](Variable-Line-Height)**.
+Yes, for `generate`: with fixed corpus bytes, fonts, configuration and software
+versions, `--seed` (default 42) controls splitting and per-sample rendering,
+decorations, variable heights and augmentation. Images, labels and metadata
+are reproducible across worker counts. Seeded augmentation uses Python
+implementations instead of native Rust; `--seed none` disables per-sample
+seeding. Different fonts or runtimes may produce different bytes. The separate
+`verify` preview command has its own RNG behavior described above.
+See [Corpus and Normalization](Corpus-and-Normalization).
 
 ### Can heights vary between images in one dataset?
 
@@ -136,7 +140,7 @@ the ground-truth OCR label.
 
 ### Which augmentation methods are *not* Rust-accelerated?
 
-`distortion`, `albu_noise`, `gradient_illumination`, `extreme_resize` and `low_contrast_caption`.
+`distortion`, `albu_noise`, `gradient_illumination`, `extreme_resize`, `low_contrast_caption`, and `luminous_halo`.
 See **[Rust Acceleration](Rust-Acceleration)** for the reasons.
 
 ### What does `extreme_resize`'s min/max mean?
@@ -161,6 +165,6 @@ interface is the CLI. See **[Architecture](Architecture)** for the module map.
 
 ### How do I report a bug?
 
-Open an issue at <https://github.com/LazyGreed/khocr-gen/issues>. Include the exact command, the
+Open an issue at <https://github.com/0x1d1e/ocr-foundry/issues>. Include the exact command, the
 config file if you used one, the observed output, and the `khocr-gen --version` value. If images
 look wrong, attach a sample and the `verify_output` render for the method involved.

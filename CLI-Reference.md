@@ -10,13 +10,104 @@ khocr-gen [-h] [-v] COMMAND ...
 | [`verify`](#khocr-gen-verify) | Visual verification of augmentation methods at fixed MIN/MAX intensity |
 | [`view`](#khocr-gen-view) | Preview and extract images from an LMDB database |
 | [`combine`](#khocr-gen-combine) | Merge multiple generated datasets into one merged LMDB dataset |
+| [`layout`](#khocr-gen-layout) | Compose pages with columns, line geometry and optional page transforms |
+| [`evaluate`](#offline-evaluation) | Score supplied OCR predictions offline (CER, exact-line accuracy) |
+| [`benchmark`](#khocr-gen-benchmark) | Offline frozen-suite harness: `freeze`, `verify`, `compare` |
 
-Global flags: `-h, --help`, `-v, --version`.
+Global flags: `-h, --help`, `-v, --version`. OCR Foundry is the display name and
+`ocr-foundry` is the primary executable; the legacy `khocr-gen` executable accepts
+the same commands, and `khocr-gen --version` still prints exactly `khocr-gen <version>`.
+The v0.2 distribution `ocr-foundry` installs both executables; the old `khocr-gen`
+PyPI distribution is separate. `khocr_gen` imports, the `khocr-gen-core` Rust extension
+and `KHOCR_GEN_*` environment variables are unchanged.
 
-Every `generate` and `combine` invocation also accepts `-c, --config FILE` (YAML) — see
-**[Configuration](Configuration)** for precedence rules.
+### Offline evaluation
+
+`khocr-gen evaluate --reference reference.jsonl --predictions predictions.jsonl`
+emits offline corpus CER, exact-line accuracy and reference-language groups as JSON.
+`--normalization NFC` adds NFC scores beside raw; `--word-tokenization whitespace`
+opts into WER with limitations for unspaced scripts. Duplicate or missing IDs fail
+explicitly. See [evaluation schema and protocol](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/EVALUATION.md).
+
+For generation, multilingual options include `--multilingual`, `--cluster-font-fallback`
+(cluster-aware font fallback via grapheme cluster segmentation preserving combining marks
+and coeng sequences, with multi-run RAQM baseline alignment and raw input text label invariant),
+`--language TAG`, `--font-pool NAME`, `--direction {auto,ltr,rtl}`, `--shaping-language TAG`,
+`--norm-policy {legacy-khmer,nfc,none}`, `--clean-prob F` (default 0),
+`--min-text-height-for-augmentation PX` (default 0),
+`--min-glyph-height-for-augmentation PX` (default 0, using binary glyph mask), and
+`--script-intensity-scale SCRIPT=FACTOR,...` (per-script intensity multiplier).
+See [multilingual semantics and capability matrix](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/MULTILINGUAL.md)
+and **[Augmentation](Augmentation)** for the precise size guard and script scaling.
+
+`generate`, `combine` and `layout` accept `-c, --config FILE` (YAML). Layout loads
+only an explicit recipe. See **[Configuration](Configuration)** for precedence.
 
 ---
+
+## `khocr-gen benchmark`
+
+```bash
+khocr-gen benchmark freeze  --manifest suite/manifest.json [--lock NAME.json]
+khocr-gen benchmark verify  --lock suite/benchmark.lock.json
+khocr-gen benchmark compare --lock suite/benchmark.lock.json [--split {train,dev,test}] \
+  [--baseline NAME] [--normalization {none,NFC}] [--word-tokenization whitespace] \
+  [--format {text,json,markdown}]
+```
+
+An offline harness: it runs no OCR, decodes no images and downloads nothing. `freeze`
+hashes the manifest's files into a new lock beside it, `verify` rebuilds and checks the
+lock and exact-hash leakage rules. Add `--check-near-duplicates` to `verify` for cross-split
+character trigram Jaccard checking (`--near-duplicate-threshold`, default `0.8`). `compare` verifies first, then scores every named run on the
+frozen references. Strata cover language, script, domain, and resolution.
+`--format {text,json,markdown}` controls output format (default `text`, emitting JSON;
+`markdown` produces a formatted summary table). `verify` and `compare` also take
+`--expect-dataset-fingerprint` and `--expect-suite-fingerprint`. Run metadata is
+operator-declared and may nest at most 32 JSON container levels. Errors exit 2 with
+nothing on stdout. The tracked `real_doc_v1` suite has 103 references and a
+Tesseract prediction file, but its crop paths hold placeholder bytes rather
+than runnable scan images. To run your own OCR, supply rights-reviewed crops
+and predictions externally. See [Evaluation](Evaluation) for runnable
+verify/compare/freeze steps and the distinct Model Version 6 cohort.
+
+## `khocr-gen layout`
+
+Compose document-disjoint pages with optional columns, RTL column flow and line
+hierarchy.
+`--include-words` exports Unicode-whitespace tokens with code point offsets into
+the logical line label. Unspaced Khmer stays one token; U+200B stays inside it.
+`--writing-mode {horizontal-tb,vertical-rl,vertical-lr}` supports native RAQM `ttb`.
+`--enable-tables`, `--table-rows 3`, `--table-columns 3` (`--table-cols`),
+`--table-border-width 1` and `--table-padding 6` enable a paginated cell grid,
+including partial final rows and vertical text. These features select schema v5;
+all word/table/cell geometry follows the page transforms. Word/vertical modes
+require shared libraqm with linked FreeType and RAQM-enabled Pillow. Use explicit
+`--config configs/layout.yml`; layout never auto-loads YAML.
+
+`--page-scale FACTOR` (default 1, positive finite),
+`--page-rotation DEGREES` (default 0, finite, positive visually counterclockwise),
+`--page-crop X Y W H` (optional integer rectangle),
+`--page-flip {none,horizontal,vertical,both}` (default `none`),
+`--page-scale-range MIN MAX` (deterministic uniform scale sampling per page), and
+`--page-rotation-range MIN MAX` (deterministic uniform rotation sampling per page)
+run in order: resize → expanded rotation → crop → flip. Scale/rotation use one linear
+resampling with white borders; flip reflects pixels and all coordinates. Pixels
+and all geometry move together; reading order and labels stay fixed.
+
+Transforms select schema v3, with float canvas polygons, outward integer boxes
+and matrix provenance. No-transform v1/v2 output bytes are unchanged. Unsafe
+crops (including removal of blank line padding or any nonwhite raster pixel)
+exit 2. The export is transactional: it is staged in a hidden sibling directory and
+published by one rename after all writes succeed, so a failure leaves the output
+absent or empty. `--output` must be absent or an empty directory. A crash can leave a
+hidden staging directory. All options also accept explicit YAML. See
+**[Page Layout](Page-Layout)** for full geometry and schema details.
+
+`--page-perspective` (eight corner offsets), `--page-elastic-amplitude PX`,
+`--page-contrast FACTOR` (`0.75` to `1`) and `--page-noise N` (`0` to `8`) add a
+perspective, seeded piecewise-affine mesh and pointwise photometric stage (schema
+v4). Defaults are no-ops; any effective option selects v4 and affine-only stays
+v3.
 
 ## `khocr-gen generate`
 
@@ -119,7 +210,7 @@ Full details and examples: **[Text Decorations and Effects](Text-Decorations-and
 | `--vertical-padding-mode {fixed,random}` | str | `fixed` | `random` samples top/bottom padding as a ratio of canvas height instead of a constant pixel amount |
 | `--min-vertical-padding-ratio F` | float | 0.04 | Minimum vertical padding as a fraction of canvas height |
 | `--max-vertical-padding-ratio F` | float | 0.18 | Maximum vertical padding as a fraction of canvas height |
-| `--record-metadata` | flag | false | Write a `metadata.jsonl` sidecar (`image`/`text`/`width`/`height`/`font`/`font_size`) per split |
+| `--record-metadata` | flag | false | Write `metadata.jsonl` (`image`/`text`/`width`/`height`/`font`/`font_size`/`font_sha256`/`runtime_version`/`original_text`) and `provenance.jsonl` (for JSONL corpora) per split |
 
 Every image is rendered on a clean canvas at its natural size and then uniformly **resized**
 (never cropped) to the sampled target height, so glyphs (including Khmer diacritics) are never
@@ -148,7 +239,7 @@ See **[Variable Line Height](Variable-Line-Height)**.
 | `--min-length N` | int | 1 | Minimum character length |
 | `--max-length N` | int | 260 | Maximum character length |
 | `--lines N` | int | 0 | Max lines to use (0 = all) |
-| `--seed N` | int | 42 | Random seed for deterministic train/val/test splitting |
+| `--seed N` | int or `none` | 42 | Controls split shuffling and per-sample rendering/augmentation across worker counts. Fixed inputs, fonts and runtime are needed for byte reproducibility; `none` disables per-sample seeding. Seeded augmentation uses Python instead of native Rust. |
 | `--val-percent PCT` | float | *(10.0 if unset)* | Validation split percentage [0, 100). If only this is set, test = 0. |
 | `--test-percent PCT` | float | *(10.0 if unset)* | Test split percentage [0, 100). If only this is set, val = 0. |
 | `--split-ratios TRAIN VAL TEST` | float×3 | *none* | Explicit ratios (e.g. `80 10 10`), normalised to sum to 1.0. Overrides `--val-percent`/`--test-percent`. Use `100 0 0` to disable splitting. |
@@ -196,12 +287,6 @@ supported:
 | `--workers N` | int | 0 | Worker processes; 0 = auto, 1 = serial |
 | `--worker-timeout SEC` | int | 300 | Seconds before a worker batch times out |
 
-### DPI simulation
-
-| Flag | Type | Default | Description |
-|------|------|---------|-------------|
-| `--dpi-mode {native,oversample,lowdpi}` | str | `native` | DPI rendering strategy |
-
 ### Rendering style
 
 | Flag | Type | Default | Description |
@@ -225,6 +310,14 @@ supported:
 
 Each method has three flags: `--<name>-prob`, `--<name>-min`, `--<name>-max`. `prob` is the
 selection weight; the applied intensity is sampled uniformly from `[min, max]`.
+
+`--font-intensity-scale FONT=FACTOR,...` (YAML `font_intensity_scales`) combines
+multiplicatively with `--script-intensity-scale`. Keys are exact font paths or
+unique filenames including extensions; paths take precedence and duplicate
+filenames require paths. Mixed/cluster-font lines use their primary font's factor.
+Finite non-negative factors clamp normalized intensity to `[0,1]`; `extreme_resize`
+retains pixel units with a minimum height of one pixel.
+
 
 | Method | Prob | Min | Max | Description |
 |--------|------|-----|-----|-------------|
@@ -254,6 +347,7 @@ selection weight; the applied intensity is sampled uniformly from `[min, max]`.
 | `gradient-illumination` | 0.0 | 0.1 | 0.9 | Gradient illumination overlay |
 | `morphological` | 0.0 | 0.1 | 0.9 | Morphological erode/dilate |
 | `anisotropic-dilation` | 0.0 | 0.1 | 0.9 | Anisotropic dilation |
+| `luminous-halo` | 0.0 | 0.1 | 0.75 | Near-white fill with a soft colored bloom (color needs `--color-mode 3`) |
 
 Full catalogue with the intensity → physical-unit mapping: **[Augmentation](Augmentation)**.
 
@@ -394,4 +488,4 @@ khocr-gen combine --config configs/combine.yml data_run1/ data_run2/
 
 | Variable | Description |
 |----------|-------------|
-| `KHOCR_GEN_MP_START_METHOD` | Override the multiprocessing start method (`fork` or `spawn`) |
+| `KHOCR_GEN_MP_START_METHOD` | Override the multiprocessing start method (`forkserver`, `fork`, or `spawn`). Linux defaults to `forkserver`. |

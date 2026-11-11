@@ -1,12 +1,12 @@
 # Augmentation
 
-`khocr-gen` provides 26 augmentation methods in a unified registry. Each generated image
-receives **exactly one** augmentation, applied to a clean rendered canvas. Effects are never
-stacked.
+`khocr-gen` provides 27 augmentation methods in a unified registry. Each generated image
+receives at most one augmentation, applied to a clean rendered canvas. Effects are never
+stacked. Legacy defaults select one method; opt-in clean sampling and height gating can emit clean images.
 
-21 of the 26 methods run through the native Rust extension when it is available (falling back to
-pure Python/OpenCV otherwise). The five that are not accelerated are `distortion`, `albu_noise`,
-`gradient_illumination`, `extreme_resize`, and `low_contrast_caption` (see
+21 of the 27 methods run through the native Rust extension when it is available (falling back to
+pure Python/OpenCV otherwise). The six that are not accelerated are `distortion`, `albu_noise`,
+`gradient_illumination`, `extreme_resize`, `low_contrast_caption`, and `luminous_halo` (see
 **[Rust Acceleration](Rust-Acceleration)**).
 
 ## How it works
@@ -27,6 +27,42 @@ A method with `blur-prob: 0.4` is selected twice as often as one with `sauvola-p
 its `-prob` to `0.0` disables a method entirely. Keys are written `<method>-prob`,
 `<method>-min`, `<method>-max`. See **[Configuration](Configuration)**.
 
+### Clean samples and degradation guards
+
+`--clean-prob F` (YAML `clean-prob`, default `0`) is an absolute clean-image
+probability before weighted method selection in one-image text generation.
+
+`--min-text-height-for-augmentation PX` (YAML spelling identical, default `0`)
+and `--min-glyph-height-for-augmentation PX` (YAML `min_glyph_height_for_augmentation`,
+default `0`) opt into destructive-method size gates. Zero disables them.
+
+During rendering, a binary `glyph_mask` is generated alongside the text canvas and resized
+synchronously with the line. The glyph height guard inspects the active pixel height of
+this mask, measuring the line's glyph-ink extent rather than the whole-line bounding box.
+This prevents text decorations (underlines, halos, highlight boxes) from artificially inflating
+measured ink and bypassing the size guard. It does not measure the height of each individual
+glyph or component. For plain renders without decorations or masks, line-ink height is
+measured as the row span of pixels darker than 128 on white.
+Guarded methods are `geo_warp`, `vertical_crop`, `blur`, `distortion`, `rotation`,
+`lowdpi`, `extreme_resize`, `low_contrast_caption`, `perspective`, `elastic`,
+`random_crop`, `online_blur`, `pixelation`, `morphological`, `anisotropic_dilation`,
+and `luminous_halo`. Filtering occurs before method/intensity sampling and before
+application, including Rust. Color methods remain eligible. Unlisted noise,
+compression and Sauvola operations are not gated.
+
+For pre-existing images (image-dir mode), `ImageRenderer.augment_image(img, enabled_methods, mask=...)`
+accepts an optional binary mask. If provided, glyph height is computed directly from the mask;
+otherwise glyph height is treated as unknown and blocks guarded methods conservatively.
+If no enabled method remains eligible, the guard emits the clean image.
+
+The threshold does not certify readability, protect every small glyph inside a
+tall line, or constrain intermediate downsample size. Foreground-cutting crops
+can still invalidate labels above the threshold; the separate
+[realistic multilingual recipe](https://github.com/0x1d1e/ocr-foundry/blob/main/configs/multilingual-realistic.yml)
+disables them. `--record-metadata` records method, intensity, decision reason,
+line-ink height and language for one-image text generation. Full semantics and
+limits are in the [reference](https://github.com/0x1d1e/ocr-foundry/blob/main/docs/AUGMENTATION.md#minimum-text-height-guard).
+
 ### Intensity
 
 Once a method is chosen, its intensity is sampled uniformly from its configured `[min, max]`
@@ -42,9 +78,17 @@ absolute pixel heights. The method maps the normalized value to physical units:
 | `sauvola` | k value [0.05, 0.50] |
 | `geo_warp` | corner displacement [0.5, 12] px |
 | `lowdpi` | downsample ratio [0.15, 0.80] |
-
+| `luminous_halo` | blur sigma `0.5 + intensity × 0.10 × min(h, w)` (capped), halo opacity [0.25, 0.80] |
 Individual methods' mappings are listed below.
 
+### Script intensity scaling
+
+`--script-intensity-scale SCRIPT=FACTOR,...` (YAML `script_intensity_scales: {SCRIPT: FACTOR, ...}`)
+scales the sampled augmentation intensity deterministically by a per-script multiplier.
+The script of the rendered line is detected automatically matching ISO 15924 script codes
+(e.g. `Khmr=0.7,Latn=0.9`). This combines multiplicatively with `--font-intensity-scale`.
+Normalized methods clamp to `[0,1]`; `extreme_resize` retains pixel units with a minimum
+height of one pixel.
 ---
 
 ## Scanner / camera degradations
@@ -255,6 +299,17 @@ Directional dilation simulating dot-matrix printer spread.
 
 - **Intensity 0.0–0.5 → kernel size 2; 0.5–1.0 → kernel size 3 or 4**
 - Random direction: horizontal or vertical kernel
+
+### `luminous_halo` — Luminous halo
+
+Post-render image effect: a soft outer bloom. On RGB, the glyph core is also filled near-white. Not the render-time `glow`, `neon`, `outline`, or `hollow` strokes (those are hard edges or a same-color halo, and they have no min/max).
+
+- **Intensity → blur sigma** `0.5 + intensity × 0.10 × min(height, width)`, capped at 40% of the gap from the ink box to the image border. The bloom fades out instead of clipping into a hard rim. Canvas size does not change.
+- **Halo opacity** `0.25 + 0.55 × intensity`
+- Hue comes from `random` (the same seed as the rest of generation): mostly green, otherwise cyan or magenta
+- Ink is pixels that deviate from the border background. Counters stay holes. On RGB, the ink mask is painted near-white only when background luminance is at least 128. Darker pages keep the original fill so the line is not inverted. Grayscale keeps the dark core
+- Colored bloom needs `color-mode: 3`. Grayscale gets a light fringe outside the core, not a white fill. The method is not in `_RGB_PREFERRED_METHODS`, because that path converts the result back to gray and would drop the hue
+- Disabled by default (`prob` 0.0, intensity range 0.1–0.75). Python only
 
 ---
 
